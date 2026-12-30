@@ -122,15 +122,15 @@ def compute_compare(path_a, path_b):
 def _snapshot_sort_key(entry):
     """Sort key for a core.list_backups() entry: parsed meta.date, oldest first.
 
-    Falls back to the file's mtime (list_backups is already newest-mtime-first,
-    so reversing its order is a reasonable fallback) when the date is missing or
-    unparseable.
+    Snapshots whose date is missing or unparseable sort before every dated one
+    (by file mtime among themselves), so the last entry is always the most recent
+    dated snapshot, which the history timeline shows at the top.
     """
     path, meta, *_ = entry
     try:
-        return (0, datetime.datetime.fromisoformat(meta.get("date", "")))
+        return (1, datetime.datetime.fromisoformat(meta.get("date", "")))
     except (TypeError, ValueError):
-        return (1, os.path.getmtime(path))
+        return (0, os.path.getmtime(path))
 
 
 def compute_history():
@@ -151,22 +151,26 @@ def compute_history():
 
 
 class ConfirmScreen(ModalScreen[bool]):
-    """Yes/No modal that lists the exact commands about to run."""
+    """Yes/No modal that lists the exact commands about to run, plus an optional
+    note about side effects the commands themselves don't show."""
 
     BINDINGS = [
         Binding("y", "yes", "Yes"),
         Binding("n,escape", "no", "No"),
     ]
 
-    def __init__(self, lines, header="Run these commands?"):
+    def __init__(self, lines, header="Run these commands?", note=""):
         super().__init__()
         self._lines = lines
         self._header = header
+        self._note = note
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
             yield Label(self._header, id="dialog-title")
             yield Label("\n".join(f"  $ {ln}" for ln in self._lines), id="dialog-body")
+            if self._note:
+                yield Label(self._note, id="dialog-note")
             with Horizontal(id="dialog-buttons"):
                 yield Button("Yes  (y)", variant="success", id="yes")
                 yield Button("No  (n)", variant="error", id="no")
@@ -303,7 +307,7 @@ class BrewCheckerTUI(App):
         Binding("slash", "search", "Search"),
         Binding("space", "toggle_select", "Select"),
         Binding("r", "reinstall", "Reinstall"),
-        Binding("d", "drop", "Drop"),
+        Binding("d", "remove", "Remove"),
         Binding("i", "install", "Install"),
         Binding("m", "toggle_missing", "±Missing"),
         Binding("u", "toggle_untracked", "±Untracked"),
@@ -325,7 +329,15 @@ class BrewCheckerTUI(App):
     _UPGRADE_VIEWS = {"casks", "formulae", "backup"}
 
     # actions that only make sense in one view (used to gate keys + footer)
-    _RECONCILE_ONLY = {"reinstall", "drop", "install", "toggle_missing", "toggle_untracked"}
+    _RECONCILE_ONLY = {"install", "toggle_missing", "toggle_untracked"}
+
+    # views where `r`/`d` reinstall/remove the selected rows:
+    # view -> (row-key prefix, brew flag, what to select)
+    _PACKAGE_VIEWS = {
+        "reconcile": ("m:", "--cask", "MISSING casks"),
+        "casks": ("c:", "--cask", "casks"),
+        "formulae": ("f:", "--formula", "formulae"),
+    }
 
     def __init__(self, backup_path=None):
         super().__init__()
@@ -389,6 +401,8 @@ class BrewCheckerTUI(App):
     def check_action(self, action: str, parameters) -> bool | None:
         """Hide view-specific bindings from the footer when they don't apply."""
         if action in self._RECONCILE_ONLY and self.view != "reconcile":
+            return None
+        if action in ("reinstall", "remove") and self.view not in self._PACKAGE_VIEWS:
             return None
         if action == "upgrade" and (self.view not in self._UPGRADE_VIEWS
                                     or self._comparing):
@@ -701,15 +715,16 @@ class BrewCheckerTUI(App):
         self._render_table()
 
     def _populate_history(self, rows) -> None:
-        """Show every stored snapshot chronologically, with per-snapshot counts
-        and the delta from the previous one. `rows` is the output of
-        compute_history(): [(meta, backup, delta_or_None), …], oldest first.
+        """Show every stored snapshot, newest first, with per-snapshot counts
+        and the delta from the one before it in time. `rows` is the output of
+        compute_history(): [(meta, backup, delta_or_None), …], oldest first; only
+        the display is reversed, so `idx` stays an index into `rows`.
         Rows are keyed `hist:<idx>` (not INSTALLED/MISSING/EXTRA-selectable —
         see the action_toggle_select guard) so Enter can drill into that step's
         item-level diff via on_data_table_row_selected/_populate_history_detail.
         """
         self._all_rows = []
-        for idx, (meta, backup, delta) in enumerate(rows):
+        for idx, (meta, backup, delta) in reversed(list(enumerate(rows))):
             counts = {kind: len(backup.get(kind, [])) for kind in
                       ("taps", "formulae", "casks", "apps")}
             summary = (f"{counts['taps']}t {counts['formulae']}f "
@@ -736,7 +751,7 @@ class BrewCheckerTUI(App):
         self.sub_title = f"backup — history ({len(rows)} snapshots)"
         self._render_table()
         if rows:
-            self._render_history_preview(0)
+            self._render_history_preview(len(rows) - 1)  # top row = newest
         else:
             self.log_widget.write("[yellow]no saved backups yet[/]")
 
@@ -812,14 +827,20 @@ class BrewCheckerTUI(App):
         self._render_table()
 
     def _render_table(self) -> None:
-        """Clear and re-add rows from _all_rows, applying the filter if active."""
+        """Clear and re-add rows from _all_rows, applying the filter if active.
+
+        The tick comes from the live selection, not the cached cell: a row that
+        is still selected must never look unselected, or `d` could remove it
+        unnoticed.
+        """
         self.table.clear()
         query = self._filter_query.lower() if self._filter_active else ""
         shown = 0
         for key, cells, searchable in self._all_rows:
             if query and query not in searchable.lower():
                 continue
-            self.table.add_row(*cells, key=key)
+            tick = self._mark(key) if key is not None else ""
+            self.table.add_row(tick, *cells[1:], key=key)
             shown += 1
         if self._filter_active and query and shown == 0:
             self.log_widget.write(f"[dim]no matches for \"{self._filter_query}\"[/]")
@@ -1079,24 +1100,33 @@ class BrewCheckerTUI(App):
         await self.refresh_state()
 
     def action_reinstall(self) -> None:
-        self._run_cask_action("m:", "reinstall")
+        self._run_package_action("reinstall")
 
-    def action_drop(self) -> None:
-        self._run_cask_action("m:", "uninstall")
+    def action_remove(self) -> None:
+        self._run_package_action("uninstall")
 
     def action_install(self) -> None:
         self._install_untracked()
 
     @work(exclusive=True)
-    async def _run_cask_action(self, prefix: str, verb: str) -> None:
-        names = self._selected(prefix)
+    async def _run_package_action(self, verb: str) -> None:
+        """Reinstall/uninstall the rows selected in the current package view."""
+        prefix, flag, noun = self._PACKAGE_VIEWS[self.view]
+        names = sorted(self._selected(prefix))
         if not names:
-            self.notify("Select one or more MISSING casks first (space).",
+            self.notify(f"Select one or more {noun} first (space).",
                         severity="warning")
             return
-        cmds = [["brew", verb, "--cask", n] for n in names]
+        if verb == "uninstall" and flag == "--formula":
+            # one command, so a formula and its dependency can go together; brew
+            # refuses if a formula outside the selection still needs one of them
+            cmds = [["brew", verb, flag, *names]]
+        else:
+            cmds = [["brew", verb, flag, n] for n in names]
+        note = ("brew also removes dependencies nothing else needs."
+                if verb == "uninstall" else "")
         ok = await self.push_screen_wait(
-            ConfirmScreen([" ".join(c) for c in cmds], header=f"brew {verb}?"))
+            ConfirmScreen([" ".join(c) for c in cmds], header=f"brew {verb}?", note=note))
         if not ok:
             self.log_widget.write("[dim]cancelled[/]")
             return

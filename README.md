@@ -137,8 +137,8 @@ installs nothing. Load a backup again (`l`) or switch views to return to the nor
 backup-vs-machine view.
 
 Press `h` to browse the **whole store as a timeline**: every saved snapshot,
-oldest to newest, one row per snapshot with its tap/formula/cask/app counts and
-the delta from the previous snapshot (e.g. `+2c -1f`). It's a quick way to see
+most recent first, one row per snapshot with its tap/formula/cask/app counts and
+the delta from the snapshot taken before it (e.g. `+2c -1f`). It's a quick way to see
 how your setup has grown or shrunk over time without picking snapshots two at a
 time. Just arrowing **up/down** live-previews the highlighted snapshot's actual
 added/removed item names in the log panel on the right, so you can scan through
@@ -231,8 +231,8 @@ Alternatively, just run it in place:
 
 `brew-checker-tui.py` is a separate, interactive companion built on
 [Textual](https://textual.textualize.io/). It shows the same MISSING / UNTRACKED
-lists but lets you select rows and act on them — reinstalling casks, dropping
-stale ones, or searching-and-installing a cask for an untracked app. Every brew
+lists but lets you select rows and act on them — reinstalling or removing casks
+and formulae, or searching-and-installing a cask for an untracked app. Every brew
 command is shown and confirmed before it runs, with live output in a side pane.
 
 It reuses the read-only engine imported from `brew-checker.py` (which stays
@@ -260,10 +260,14 @@ The TUI has four views, switched with `1`–`4` or cycled with `v`:
   default it uses `brew outdated --cask` (the same set `brew upgrade` would
   touch); press `g` for greedy mode, which also flags auto-updating casks. Note
   brew can't report a "latest" for `:latest` / auto-updating casks, so those show
-  as up to date.
+  as up to date. Select any casks, outdated or not, and press `r` to reinstall or
+  `d` to remove them.
 - **Formula versions & upgrades** — the same view for installed formulae, backed
   by `brew outdated --formula`. Select outdated formulae and press `U` to upgrade
-  them. (Greedy mode is cask-only, so it doesn't apply here.)
+  them, or any formulae and press `r` / `d` to reinstall / remove them. Selected
+  formulae are removed in a single `brew uninstall`, so a formula and its
+  dependency can go together; brew refuses if another installed formula still
+  needs one of them. (Greedy mode is cask-only, so it doesn't apply here.)
 - **Backup & restore** — browse saved backups (see [The backup
   store](#the-backup-store) above) and compare one against this machine. Press
   `l` to pick a backup (the picker auto-opens if none is loaded), or pass a file
@@ -300,7 +304,9 @@ The TUI has four views, switched with `1`–`4` or cycled with `v`:
 | `f5`    | all       | rescan the current view                                   |
 | `q`     | all       | quit                                                      |
 | `r`     | reconcile | reinstall selected MISSING casks (`brew reinstall --cask`) |
-| `d`     | reconcile | drop selected MISSING casks (`brew uninstall --cask`)      |
+| `d`     | reconcile | remove selected MISSING casks (`brew uninstall --cask`)    |
+| `r`     | casks, formulae | reinstall selected packages (`brew reinstall`)      |
+| `d`     | casks, formulae | remove selected packages (`brew uninstall`)         |
 | `i`     | reconcile | search + install a cask for selected UNTRACKED apps       |
 | `m`     | reconcile | show / hide the MISSING group                             |
 | `u`     | reconcile | show / hide the UNTRACKED group                           |
@@ -309,10 +315,15 @@ The TUI has four views, switched with `1`–`4` or cycled with `v`:
 | `U`     | backup    | install selected MISSING items (`brew install`, tapping first) |
 | `l`     | backup    | open the picker to load a saved backup                    |
 | `c`     | backup    | compare the loaded backup against another saved snapshot  |
-| `h`     | backup    | browse the whole store as a chronological timeline        |
+| `h`     | backup    | browse the whole store as a timeline, newest first        |
 | `e`     | backup    | save a snapshot into the store (deduped by same-host)   |
 
 The footer only shows the keys relevant to the active view.
+
+Reinstalling an outdated package also moves it to the latest version. Removing
+one uses a plain `brew uninstall` (never `--zap`, so a cask's settings and support
+files stay), and brew by default also removes dependencies nothing else needs; the
+confirmation says so.
 
 When you run an action, the TUI **suspends itself and hands the terminal to
 brew**, then resumes when it's done (press Enter to return). This is deliberate:

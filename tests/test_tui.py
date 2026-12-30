@@ -138,6 +138,150 @@ class TUIBoundaryTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(app._unknown, ["untrustedcask"])
             self.assertGreater(row_count(app.table), 0)
 
+    async def _started(self, app, pilot):
+        """Wait for the initial load: it runs inside on_mount, not in a worker,
+        and the app handles no key presses until it finishes."""
+        for _ in range(500):
+            await pilot.pause(0.02)
+            if app._all_rows and not app.table.loading:
+                app.table.focus()  # headless startup can focus the hidden search box
+                await pilot.pause()
+                return
+        self.fail("initial view never loaded")
+
+    async def _settle(self, app, pilot):
+        await pilot.pause()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        if len(app.screen_stack) == 1:
+            app.table.focus()
+            await pilot.pause()
+
+    def _record_commands(self, app):
+        """Stand in for the terminal runner so no brew command is executed."""
+        ran = []
+
+        async def fake_run(cmds):
+            ran.extend(cmds)
+            return [(cmd, 0) for cmd in cmds]
+
+        app._run_in_terminal = fake_run
+        return ran
+
+    async def _press_and_answer(self, app, pilot, key, answer):
+        await pilot.press(key)
+        for _ in range(50):
+            await pilot.pause()
+            if isinstance(app.screen, self.tui.ConfirmScreen):
+                break
+        self.assertIsInstance(app.screen, self.tui.ConfirmScreen)
+        notes = len(app.screen.query("#dialog-note"))
+        await pilot.press(answer)
+        await self._settle(app, pilot)
+        return notes
+
+    async def test_pilot_reinstall_and_remove_commands_per_view(self):
+        cases = [
+            ("casks", ["c:noapp", "c:basecask"], "r",
+             [["brew", "reinstall", "--cask", "basecask"],
+              ["brew", "reinstall", "--cask", "noapp"]]),
+            ("casks", ["c:noapp", "c:basecask"], "d",
+             [["brew", "uninstall", "--cask", "basecask"],
+              ["brew", "uninstall", "--cask", "noapp"]]),
+            ("formulae", ["f:formula2", "f:formula1"], "r",
+             [["brew", "reinstall", "--formula", "formula1"],
+              ["brew", "reinstall", "--formula", "formula2"]]),
+            ("formulae", ["f:formula2", "f:formula1"], "d",
+             [["brew", "uninstall", "--formula", "formula1", "formula2"]]),
+            ("reconcile", ["m:misscask"], "r",
+             [["brew", "reinstall", "--cask", "misscask"]]),
+            ("reconcile", ["m:misscask"], "d",
+             [["brew", "uninstall", "--cask", "misscask"]]),
+        ]
+        app = self.tui.BrewCheckerTUI()
+        ran = self._record_commands(app)
+        async with app.run_test(size=(110, 30)) as pilot:
+            await self._started(app, pilot)
+            for view, keys, key, expected in cases:
+                with self.subTest(view=view, key=key):
+                    app.action_goto_view(view)
+                    await self._settle(app, pilot)
+                    app.selected.update(keys)
+                    ran.clear()
+                    notes = await self._press_and_answer(app, pilot, key, "y")
+                    self.assertEqual(ran, expected)
+                    # only removal carries the dependency warning
+                    self.assertEqual(notes, 1 if key == "d" else 0)
+
+    async def test_pilot_remove_cancelled_or_empty_runs_nothing(self):
+        app = self.tui.BrewCheckerTUI()
+        ran = self._record_commands(app)
+        async with app.run_test(size=(110, 30)) as pilot:
+            await self._started(app, pilot)
+            await pilot.press("d")  # nothing selected: a hint, no dialog
+            await self._settle(app, pilot)
+            self.assertNotIsInstance(app.screen, self.tui.ConfirmScreen)
+
+            app.selected.add("c:basecask")
+            await self._press_and_answer(app, pilot, "d", "n")
+            self.assertEqual(ran, [])
+            self.assertFalse(app.check_action("remove", ()) is None)
+            app.action_goto_view("backup")
+            self.assertIsNone(app.check_action("remove", ()))
+            self.assertIsNone(app.check_action("reinstall", ()))
+
+    async def test_pilot_ticks_survive_filtering(self):
+        app = self.tui.BrewCheckerTUI()
+        async with app.run_test(size=(110, 30)) as pilot:
+            await self._started(app, pilot)
+            await pilot.press("space")
+            (key,) = app.selected
+            await pilot.press("slash", *key.split(":", 1)[1])
+            await pilot.pause()
+            self.assertEqual(app.table.row_count, 1)
+            self.assertIn("✔", app.table.get_cell(key, "sel"))
+            await pilot.press("escape")
+            await pilot.pause()
+            app._render_table()
+            self.assertIn("✔", app.table.get_cell(key, "sel"))
+
+    async def test_pilot_history_newest_first(self):
+        backup_dir = os.path.join(self.tmp, ".brew-checker", "backups")
+        os.makedirs(backup_dir)
+        for name, date, casks in [
+            ("undated", None, []),
+            ("old", "2026-01-01T10:00:00", ["a"]),
+            ("new", "2026-03-01T10:00:00", ["a", "b", "c"]),
+            ("mid", "2026-02-01T10:00:00", ["a", "b"]),
+        ]:
+            meta = {"schema": 2, "host": name}
+            if date:
+                meta["date"] = date
+            with open(os.path.join(backup_dir, f"{name}.json"), "w") as fh:
+                json.dump({"meta": meta, "taps": [], "formulae": [],
+                           "casks": casks, "apps": []}, fh)
+
+        app = self.tui.BrewCheckerTUI()
+        previewed = []
+        async with app.run_test(size=(110, 30)) as pilot:
+            await self._started(app, pilot)
+            app.view = "backup"  # direct, so the backup picker doesn't open
+            render = app._render_history_preview
+            app._render_history_preview = lambda i: (previewed.append(i), render(i))
+            app.action_history()
+            await self._settle(app, pilot)
+
+            hosts = [str(app.table.get_row_at(i)[2]) for i in range(app.table.row_count)]
+            self.assertEqual(hosts, ["new", "mid", "old", "undated"])
+            self.assertEqual(app.table.cursor_row, 0)
+            self.assertEqual(set(previewed), {3})  # the newest, never the oldest
+            # the delta is still against the snapshot before it in time
+            self.assertEqual(app._history_step_delta(3)[0]["casks"], ([], ["c"]))
+
+            await pilot.press("enter")  # drill into the top row = newest
+            await pilot.pause()
+            self.assertEqual(app._history_drill, 3)
+
 
 if __name__ == "__main__":
     unittest.main()

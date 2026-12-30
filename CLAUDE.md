@@ -86,7 +86,9 @@ filtering to `untracked_apps()`/`present_apps()`.
   bottom, hidden by default. Typing filters the `DataTable` in real-time via
   `_render_table`, which reads `_all_rows` (built by each `_populate*` method)
   and skips rows whose `searchable_text` doesn't contain the query
-  (case-insensitive). `Enter` hides the bar but keeps the filter; `Esc` clears
+  (case-insensitive). It draws each row's tick from the live `selected` set, not
+  the cached cell, so filtering can't make a selected row look unselected.
+  `Enter` hides the bar but keeps the filter; `Esc` clears
   and hides it. Switching views clears the filter.
 - **Backup view** renders a loaded backup's full inventory against the machine
   (via the engine's `diff_backup` plus the backup's own item lists): one row per
@@ -123,8 +125,10 @@ filtering to `untracked_apps()`/`present_apps()`.
   `core.diff_snapshots(prev, cur)` against the one before it (`None` for the
   first/baseline), then `_populate_history` renders one info-only row per
   snapshot — date, host, item counts, and a compact delta (e.g. `+2c -1f`) versus
-  the previous snapshot. `_comparing` (despite the name) also covers history
-  mode for the purposes of hiding `U` in the footer, since neither sub-mode has
+  the previous snapshot. `compute_history()` stays oldest-first (undated snapshots
+  before all dated ones); only `_populate_history` reverses the rows, so the newest
+  is on top while `hist:<idx>` still indexes `_history_rows`. `_comparing`
+  (despite the name) also covers history mode for the purposes of hiding `U` in the footer, since neither sub-mode has
   anything installable. History mode is cleared the same places compare mode is
   (view switch, `l`, `e`) plus on entering compare mode, and vice versa.
   Timeline rows are keyed `hist:<idx>` (an index into the cached
@@ -152,6 +156,11 @@ filtering to `untracked_apps()`/`present_apps()`.
   mode, a drilled-in detail, or any other view).
 - Row keys are prefixed (e.g. `missing:`, `untracked:`) so `_selected(prefix)`
   can filter selections; `check_action` gates which key bindings show per view.
+- `r`/`d` (`action_reinstall`/`action_remove` → `_run_package_action`) work in the
+  views listed in `_PACKAGE_VIEWS` (reconcile, casks, formulae), which maps each to
+  its row prefix and brew flag. Commands are one per package, except formula
+  removal: a single `brew uninstall --formula a b`, so a formula and its dependency
+  can go together. Never pass `--ignore-dependencies` or `--zap`.
 - **State-changing brew commands run in a suspended terminal**, not in the log
   pane: `_run_in_terminal` uses `self.suspend()` so brew gets the real TTY. This
   is intentional — some casks invoke `sudo` mid-install and need to prompt for a
