@@ -377,7 +377,10 @@ source and rebuild rather than checking the binary in.
 
 Releases are cut from the "Release" GitHub Actions workflow (Actions tab →
 Release → Run workflow), picking a `patch`/`minor`/`major` bump. It computes
-the next semver tag, bumps `VERSION` in `brew-checker.py`, builds
-`dist/brew-checker-tui`, publishes a GitHub Release with both as assets, and
+the next semver tag, bumps `VERSION` in `brew-checker.py`, moves the
+`[Unreleased]` section of `CHANGELOG.md` under the new version, builds
+`dist/brew-checker-tui`, publishes a GitHub Release with that changelog entry as
+its summary and both files as assets, and
 pushes an updated formula to the `rtriunfo/homebrew-brew-checker` tap. There's
-nothing to do locally — no manual tagging or building.
+nothing to do locally — no manual tagging or building — but `[Unreleased]` must
+have an entry, or the release stops before publishing anything.

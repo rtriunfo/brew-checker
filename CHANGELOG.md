@@ -6,6 +6,23 @@ the `VERSION` constant in `brew-checker.py`.
 
 ## [Unreleased]
 
+### Added
+
+- **Remove and reinstall from the Casks and Formulae views.** Select rows with
+  `space`, then press `d` to remove or `r` to reinstall. Selected formulae are
+  removed together, so a package and its dependency can go in one step. The
+  confirmation notes that brew also removes dependencies nothing else needs.
+
+### Changed
+
+- **Backup history lists the most recent snapshot first.** Each delta is still
+  against the snapshot taken before it; undated snapshots go last.
+- The `d` key is labelled "Remove" (was "Drop") in the Reconcile view.
+
+### Fixed
+
+- Filtering with `/` no longer hides the tick on rows that are still selected.
+
 ### CI
 
 - Bump `actions/checkout` v4 → v7 and `actions/setup-python` v5 → v7 (Node 24

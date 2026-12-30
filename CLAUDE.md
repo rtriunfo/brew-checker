@@ -216,9 +216,14 @@ rebuild, never check in the binary.
   then `gh run watch <id> --exit-status`. Don't edit `VERSION` by hand — the
   workflow computes the next version from the latest `v*` tag and rewrites the
   `VERSION = "x.y.z"` line via regex (keep that exact format, space included).
+- **Changelog**: add a line under `## [Unreleased]` in `CHANGELOG.md` in the same
+  commit as each user-visible change. The release moves that section under
+  `## [X.Y.Z] - DATE` (`scripts/changelog.py`) and puts its text at the top of the
+  GitHub release. An empty section fails the release, so check it before
+  dispatching. Keep both heading formats exact; they are parsed.
 - **Order inside `release.yml`** (all gated, nothing published until the end):
   `test` job (calls `test.yml`) → compute version → bump `VERSION` in the
-  checkout → build `dist/brew-checker-tui` → **smoke-test** `brew-checker.py`
+  checkout → move the changelog's Unreleased section → build `dist/brew-checker-tui` → **smoke-test** `brew-checker.py`
   and the TUI binary with `--version` on Python 3.9 *and* the formula's Python →
   commit "Bump version to X" + push to `main` → tag → GitHub Release (assets:
   `brew-checker.py`, `brew-checker-tui`) → render `homebrew/brew-checker.rb.tmpl`
