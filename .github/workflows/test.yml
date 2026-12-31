@@ -10,10 +10,18 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same branch/PR supersedes the run in progress. Runs called
+# from release.yml carry its workflow_dispatch event, and are never cancelled.
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
 jobs:
   test:
     name: unittest (Python ${{ matrix.python }})
-    runs-on: macos-latest
+    # The suite is hermetic (fake `brew`, temp app dir), so it needs no Mac.
+    # Pinned: setup-python has no Python 3.9 build for ubuntu-26.04 (`latest`).
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -30,6 +38,25 @@ jobs:
 
       # textual is installed so the headless TUI tests run rather than skip:
       # importing the TUI module is what fails on a too-new syntax feature.
+      - name: Install TUI dependency
+        run: python -m pip install -r requirements.txt
+
+      - name: Run tests
+        run: python -m unittest discover -s tests -t . -v
+
+  # Compatibility check on a real Mac, on the floor version. Pushes to main only:
+  # release.yml's call skips it, so a macOS runner queue can't block a release.
+  test-macos:
+    name: unittest (macOS, Python 3.9)
+    if: github.event_name == 'push'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.9"
+
       - name: Install TUI dependency
         run: python -m pip install -r requirements.txt
 

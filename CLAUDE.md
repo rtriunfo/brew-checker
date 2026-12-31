@@ -238,7 +238,11 @@ rebuild, never check in the binary.
   so two dispatches can't race on the same next tag.
 - **CI** (`.github/workflows/test.yml`, on push/PR and `workflow_call`): full
   suite with textual installed on Python **3.9** (the floor) and **3.15** (the
-  formula's) on `macos-latest`, plus a `ruff check .` job. The TUI tests must
+  formula's) on `ubuntu-24.04`, plus a `ruff check .` job. Pushes to `main` also
+  run the suite on `macos-latest` (3.9 only); releases skip that job, so a macOS
+  runner queue can't block them. Ubuntu is pinned because `setup-python` has no
+  3.9 build for 26.04. The release job builds on Linux too, which relies on the
+  TUI bundle staying pure Python (no compiled wheels). The TUI tests must
   actually run there (not skip) — importing the TUI module on 3.9 is what catches
   3.10+ syntax.
 - **Actions are pinned to major tags** (`actions/checkout@v7`,
