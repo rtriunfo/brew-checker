@@ -6,6 +6,8 @@ the `VERSION` constant in `brew-checker.py`.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-31
+
 ### Fixed
 
 - Casks installed to a custom folder (brew's `--appdir`, e.g. on an external
