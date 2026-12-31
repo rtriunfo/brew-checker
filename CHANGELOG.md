@@ -6,6 +6,8 @@ the `VERSION` constant in `brew-checker.py`.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-31
+
 ### Added
 
 - **Remove and reinstall from the Casks and Formulae views.** Select rows with
