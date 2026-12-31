@@ -25,7 +25,9 @@ jobs:
 
   release:
     needs: test
-    runs-on: macos-latest
+    # The TUI bundle is pure Python, so a Linux build runs on macOS. Pinned:
+    # setup-python has no Python 3.9 build for ubuntu-26.04 (`latest`).
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v7
