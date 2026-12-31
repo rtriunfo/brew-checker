@@ -6,6 +6,12 @@ the `VERSION` constant in `brew-checker.py`.
 
 ## [Unreleased]
 
+### Fixed
+
+- Casks installed to a custom folder (brew's `--appdir`, e.g. on an external
+  volume) are no longer reported as MISSING. Apps are now looked up at the path
+  brew installed them to, which also handles casks that rename their app.
+
 ## [0.3.0] - 2026-12-31
 
 ### Added

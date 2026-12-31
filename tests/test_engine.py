@@ -95,6 +95,51 @@ class ReconcileTest(unittest.TestCase):
             self.assertEqual(core.untracked_apps(), ["Untracked.app"])
 
 
+class AppLocationTest(unittest.TestCase):
+    """Apps are looked up where brew says it put them, not just in APP_DIRS."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.std = os.path.join(self.tmp, "Applications")
+        self.custom = os.path.join(self.tmp, "Volume", "Applications")
+        os.makedirs(self.std)
+        os.makedirs(self.custom)
+
+    def reconcile(self, artifact):
+        info = {"casks": [{"token": "x", "artifacts": [artifact]}]}
+        proc = mock.Mock(returncode=0, stdout=json.dumps(info), stderr="")
+        with mock.patch.object(core, "run", return_value=proc), \
+             mock.patch.object(core, "APP_DIRS", [self.std]):
+            return core.reconcile(["x"])
+
+    def test_app_in_custom_appdir_is_not_missing(self):
+        target = os.path.join(self.custom, "X.app")
+        os.makedirs(target)
+        r = self.reconcile({"app": ["X.app"], "target": target})
+        self.assertEqual(r["missing"], [])
+
+    def test_app_gone_from_custom_appdir_is_missing_by_name(self):
+        r = self.reconcile({"app": ["X.app"],
+                            "target": os.path.join(self.custom, "X.app")})
+        self.assertEqual(r["missing"], [("x", ["X.app"])])
+
+    def test_app_moved_to_a_standard_folder_is_not_missing(self):
+        os.makedirs(os.path.join(self.std, "X.app"))
+        r = self.reconcile({"app": ["X.app"],
+                            "target": os.path.join(self.custom, "X.app")})
+        self.assertEqual(r["missing"], [])
+        self.assertEqual(r["untracked"], [])
+
+    def test_renamed_app_is_owned_under_its_installed_name(self):
+        target = os.path.join(self.std, "New.app")
+        os.makedirs(target)
+        r = self.reconcile({"app": ["Old.app", {"target": "New.app"}],
+                            "target": target})
+        self.assertEqual(r["missing"], [])
+        self.assertEqual(r["untracked"], [])
+
+
 class DiffSnapshotsTest(unittest.TestCase):
     def test_apps_omitted_when_either_side_is_schema1(self):
         a = {"taps": ["t1"], "formulae": ["f1"], "casks": ["c1"]}   # no apps key

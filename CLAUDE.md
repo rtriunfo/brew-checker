@@ -18,7 +18,7 @@ Two files, deliberately split:
   stdlib, zero dependencies. This file must stay dependency-free and standalone;
   do not import `textual` or anything third-party into it. Core flow (`main`):
   `installed_casks()` → `cask_apps()` (maps cask token → expected `.app`
-  basenames) → compared against `present_apps()` to produce MISSING/UNTRACKED.
+  paths, from brew's `target`, so a custom `--appdir` works) → compared against `present_apps()` to produce MISSING/UNTRACKED.
   Progress logging goes to **stderr** (`log()`); the report goes to stdout;
   colours auto-strip when stdout isn't a TTY. Exit code 1 when anything is
   missing, 0 when clean. Also hosts the read-only **backup** engine

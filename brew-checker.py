@@ -298,15 +298,24 @@ def diff_snapshots(a, b):
 
 
 def _parse_apps(cask):
+    """The .apps a cask installs, as absolute paths where brew reports them.
+
+    `target` is where brew put the app, so it reflects a custom `--appdir` and any
+    rename in the cask. Without it, fall back to the bare name.
+    """
     apps = []
     for art in cask.get("artifacts", []):
         if isinstance(art, dict) and "app" in art:
-            apps += [a for a in art["app"] if isinstance(a, str)]
+            target = art.get("target")
+            if isinstance(target, str) and target:
+                apps.append(target)
+            else:
+                apps += [a for a in art["app"] if isinstance(a, str)]
     return apps
 
 
 def cask_apps(tokens):
-    """Return ({token: [app basenames]}, [uninspectable tokens]).
+    """Return ({token: [app paths or names]}, [uninspectable tokens]).
 
     Tries one bulk `brew info` call; if that fails (e.g. an untrusted third-party
     tap refuses to load), falls back to querying each cask individually so one bad
@@ -347,7 +356,12 @@ def present_apps():
 
 
 def app_exists(app):
-    return any(os.path.exists(os.path.join(d, app)) for d in APP_DIRS)
+    """Whether an app is on disk: at its own path (if absolute, as brew reports it)
+    or, for apps moved since install, by name in any of the Applications folders."""
+    if os.path.isabs(app) and os.path.exists(app):
+        return True
+    name = os.path.basename(app)
+    return any(os.path.exists(os.path.join(d, name)) for d in APP_DIRS)
 
 
 def reconcile(tokens=None):
@@ -372,8 +386,8 @@ def reconcile(tokens=None):
         if not apps:
             no_app_casks.append(token)
             continue
-        owned.update(apps)
-        gone = [a for a in apps if not app_exists(a)]
+        owned.update(os.path.basename(a) for a in apps)
+        gone = [os.path.basename(a) for a in apps if not app_exists(a)]
         if gone:
             missing.append((token, gone))
     missing.sort()

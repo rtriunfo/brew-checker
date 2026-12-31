@@ -36,6 +36,9 @@ from source, or the manual symlink install).
 
 Casks that install no `.app` (fonts, CLIs, drivers) are counted but skipped.
 
+Casks installed to a custom folder (brew's `--appdir`) are checked at that
+location. UNTRACKED still covers only `/Applications` and `~/Applications`.
+
 ## Usage
 
 ```sh
@@ -370,7 +373,8 @@ source and rebuild rather than checking the binary in.
 2. Reads each cask's `.app` artifact from `brew info --cask --json=v2` (one bulk
    call; if a cask from an untrusted tap makes the call fail, it drops just that
    cask and retries the rest — so it stays fast, ~a couple of brew calls total).
-3. Checks each expected `.app` against the Applications folders → **MISSING**.
+3. Checks each expected `.app` at the path brew installed it to, then by name in
+   the Applications folders → **MISSING**.
 4. Lists every `.app` on disk that no cask owns → **UNTRACKED**.
 
 ## Releasing (maintainer)
